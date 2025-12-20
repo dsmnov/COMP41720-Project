@@ -1,0 +1,193 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trainsim
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: trainsim
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3-management
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: RABBITMQ_PASS
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: trainsim
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bootstrap-service
+  namespace: trainsim
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bootstrap-service
+  template:
+    metadata:
+      labels:
+        app: bootstrap-service
+    spec:
+      containers:
+        - name: bootstrap-service
+          image: bootstrap_service:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+          envFrom:
+            - secretRef:
+                name: rabbitmq-credentials
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: station
+  namespace: trainsim
+spec:
+  clusterIP: None
+  selector:
+    app: station
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: station
+  namespace: trainsim
+spec:
+  serviceName: station
+  replicas: 4
+  selector:
+    matchLabels:
+      app: station
+  template:
+    metadata:
+      labels:
+        app: station
+    spec:
+      containers:
+        - name: station
+          image: station:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: STATION_NAMES
+              value: "alpha_station,central_station,bravo_station,charlie_station"
+          envFrom:
+            - secretRef:
+                name: rabbitmq-credentials
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-viewer
+  namespace: trainsim
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-viewer
+  template:
+    metadata:
+      labels:
+        app: web-viewer
+    spec:
+      containers:
+        - name: web-viewer
+          image: web_viewer:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+          envFrom:
+            - secretRef:
+                name: rabbitmq-credentials
+          ports:
+            - name: http
+              containerPort: 15000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-viewer
+  namespace: trainsim
+spec:
+  selector:
+    app: web-viewer
+  ports:
+    - name: http
+      port: 15000
+      targetPort: 15000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: train
+  namespace: trainsim
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: train
+  template:
+    metadata:
+      labels:
+        app: train
+    spec:
+      containers:
+        - name: train
+          image: train:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+          envFrom:
+            - secretRef:
+                name: rabbitmq-credentials
